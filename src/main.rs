@@ -1,8 +1,8 @@
-use itertools::iproduct;
 use std::io::{self, BufRead};
 
-#[derive(Default)]
-struct Magic {}
+struct Magic {
+    display: Vec<bool>,
+}
 
 #[derive(Debug, Clone, Copy)]
 enum Token {
@@ -12,6 +12,14 @@ enum Token {
     Replace(char, char),
     Oct,
     Bksp,
+}
+
+impl Default for Magic {
+    fn default() -> Self {
+        Self {
+            display: vec![false; 10_000],
+        }
+    }
 }
 
 impl Magic {
@@ -27,67 +35,54 @@ impl Magic {
         }
     }
 
-    fn alg(&self, xs: &[Token]) -> usize {
-        use Token::*;
-        let mut r: usize = 0;
-        for ch in xs {
-            match *ch {
-                Button(x) => {
-                    let tmp = r * 10 + (x as usize);
-                    r = if tmp > 9999 {r} else {tmp};
-                }
-                Mult(x) => {
-                    let tmp = r * (x as usize);
-                    r = if tmp > 9999 {r} else {tmp};
-                }
-                Div(x) => {
-                    r /= x as usize;
-                }
-                Replace(x, y) => {
-                    r = format!("{}", r)
-                        .replace(x, y.encode_utf8(&mut [0; 4]))
-                        .parse::<usize>()
-                        .unwrap();
-                }
-                Oct => {
-                    let tmp = format!("{:o}", r).parse().unwrap();
-                    r = if tmp > 9999 {r} else {tmp};
-                }
-                Bksp => {
-                    r /= 10;
-                }
+    fn step(&self, ch: Token, r: usize) -> usize {
+        match ch {
+            Token::Button(x) => {
+                let tmp = r * 10 + (x as usize);
+                if tmp > 9999 { r } else { tmp }
             }
+            Token::Mult(x) => {
+                let tmp = r * (x as usize);
+                if tmp > 9999 { r } else { tmp }
+            }
+            Token::Div(x) => r / (x as usize),
+            Token::Replace(x, y) => format!("{}", r)
+                .replace(x, y.encode_utf8(&mut [0; 4]))
+                .parse::<usize>()
+                .unwrap(),
+            Token::Oct => {
+                let tmp = format!("{:o}", r).parse().unwrap();
+                if tmp > 9999 { r } else { tmp }
+            }
+            Token::Bksp => r / 10,
         }
-        r
     }
 
-    fn apply(&self, xs: Vec<u8>) {
+    fn alg(&mut self, tokens: &[Token], acc: usize) {
+        for t in tokens {
+            let x = self.step(*t, acc);
+            if !self.display[x] {
+                self.display[x] = true;
+                self.alg(tokens, x);
+            }
+        }
+    }
+
+    fn apply(&mut self, xs: Vec<u8>) {
         let tokens: Vec<_> = xs
             .split(|&x| x == b' ')
             .map(|t| self.token(&t[1..(t.len() - 1)]))
             .collect();
-        let mut result: Vec<usize> = vec![];
-        for (a,b,c,d, e,f,g,h, j,i,k) in iproduct!(
-            tokens.clone(), 
-            tokens.clone(), 
-            tokens.clone(),
-            tokens.clone(),
-
-            tokens.clone(),
-            tokens.clone(),
-            tokens.clone(),
-            tokens.clone(),
-
-            tokens.clone(),
-            tokens.clone(),
-            tokens.clone(),
-        ) {
-            result.push(self.alg(&[a,b,c,d, f,e,g,h, j,i,k]));
-        }
-        result.sort();
-        result.dedup();
-        // dbg!(&result);
-        dbg!(result.into_iter().sum::<usize>());
+        self.alg(&tokens[..], 0);
+        dbg!(&self.display);
+        dbg!(
+            self.display
+                .iter()
+                .zip(0..)
+                .filter(|(x, _)| **x)
+                .map(|(_, i)| i)
+                .sum::<usize>()
+        );
     }
 }
 

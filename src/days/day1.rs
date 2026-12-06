@@ -12,7 +12,6 @@ impl Magic {
         }
         let mut ys: Vec<_> = map.drain().collect();
         ys.sort_by_key(|t| t.1);
-        // ys.reverse();
         let r = ys[0].0 * ys[1].0 * ys[2].0;
         println!("{}", r);
     }
