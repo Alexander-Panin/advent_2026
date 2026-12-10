@@ -16,7 +16,6 @@ struct Point(usize, usize);
 struct Loc {
     name: u8,
     point: Point,
-    prev: Point,
     distance: usize,
 }
 
@@ -44,12 +43,12 @@ impl Magic {
     fn one(&self, x: &Loc, i: i32, j: i32, map: &Map) -> Loc {
         let a = (x.point.0 as i32 + i) as usize;
         let b = (x.point.1 as i32 + j) as usize;
+        let wall = map[a][b] == b'#';
         Loc {
             name: map[a][b],
-            point: Point(a, b),
-            prev: x.point,
-            distance: if map[a][b] == b'#' {
-                9_999_999
+            point: if wall {x.point} else {Point(a, b)},
+            distance: if wall {
+                100_000
             } else {
                 x.distance + 1
             },
@@ -65,19 +64,16 @@ impl Magic {
         ]
     }
 
-    fn alg(&self, x: Loc, map: &Map) -> (Vec<Vec<Point>>, Loc) {
+    fn alg(&self, x: Loc, map: &Map) -> Loc {
         let mut heap = BinaryHeap::new();
         heap.push(x);
-        let (n, m) = (map.len(), map[0].len());
-        let mut prev_map: Vec<Vec<Point>> = vec![vec![Point(0, 0); m]; n];
         let mut visited = HashSet::new();
         while let Some(x) = heap.pop() {
             if !visited.insert(x.point) {
                 continue;
             }
-            prev_map[x.point.0][x.point.1] = x.prev;
             if x.name == b'S' {
-                return (prev_map, x);
+                return x;
             }
             for y in self.next(&x, map) {
                 heap.push(y);
@@ -100,24 +96,15 @@ impl Magic {
     }
 
     fn apply_one(&self, point: Point, map: &Map) -> usize {
-        let (map, c) = self.alg(
+        let c = self.alg(
             Loc {
                 name: b'@',
                 point,
-                prev: point,
                 distance: 0,
             },
             map,
         );
-        let mut p = c.point;
-        let mut counter = 0;
-        while p.0 != point.0 || p.1 != point.1 {
-            // println!("{:?}", p);
-            p = map[p.0][p.1];
-            counter += 1;
-        }
-        // println!("{}", counter);
-        counter
+        c.distance
     }
 
     fn apply(&self) {
