@@ -1,126 +1,141 @@
-use std::collections::{HashSet, HashMap};
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashSet};
 use std::io::{self, BufRead};
 
-#[derive(Debug, Clone, Copy)]
-struct Point(i64, i64);
+type Map = Vec<Vec<u8>>;
 
-#[derive(Debug)]
-enum Action {
-    Delta(i64, i64),
-    Between(Option<Point>, Option<Point>),
-    Exact(Point),
-}
-
-#[derive(Default, Debug)]
+#[derive(Default)]
 struct Magic {
-    loc: HashMap<String, Action>,
-    blockers: HashMap<String, HashSet<String>>,
+    map: Vec<Map>,
 }
 
-fn d(v: &[u8]) -> i64 {
-    let mut c = 0; 
-    let k = if v[0] == b'-' {-1} else {1};
-    let f = if v[0] == b'-' || v[0] == b'+' {1} else {0}; 
-    for &x in &v[f..] {
-        c = c * 10 + (x - b'0') as i64;
-    } 
-    c * k
-}
-fn s(xs: &[u8]) -> String { String::from_utf8(xs.to_vec()).unwrap() }
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
+struct Point(usize, usize);
 
-fn ds(xs: &[u8]) -> (i64, i64) { 
-    let v: Vec<_> = xs.split(|&c| c == b',').collect();
-    (d(v[0]), d(v[1]))
+#[derive(Clone, Copy, Debug)]
+struct Loc {
+    name: u8,
+    point: Point,
+    prev: Point,
+    distance: usize,
+}
+
+impl PartialOrd for Loc {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Loc {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other.distance.cmp(&self.distance)
+    }
+}
+
+impl Eq for Loc {}
+
+impl PartialEq for Loc {
+    fn eq(&self, other: &Self) -> bool {
+        other.distance == self.distance
+    }
 }
 
 impl Magic {
-    fn fill_one(&mut self, xs: Vec<u8>) {
-        let v: Vec<_> = xs.split(|&c| c == b' ').collect();
-        match (v[1], v[2]) {
-            ([b'i', b's'], [b'a', b't']) => {
-                let ds = ds(v[3]);
-                self.loc.insert(s(v[0]), Action::Exact(Point(ds.0, ds.1)));
-            }
-            ([b'i', b's'], [b'b', b'e', b't', b'w', b'e', b'e', b'n']) => {
-                self.loc.insert(s(v[0]), Action::Between(None, None));
-                self.blockers.entry(s(v[3]))
-                    .and_modify(|e| {e.insert(s(v[0]));})
-                    .or_insert(HashSet::from([s(v[0])])); 
-                self.blockers.entry(s(v[5]))
-                    .and_modify(|e| {e.insert(s(v[0]));})
-                    .or_insert(HashSet::from([s(v[0])])); 
-            }
-            ([b'i', b's'], _) => {
-                let ds = ds(v[2]);
-                self.loc.insert(s(v[0]), Action::Delta(ds.0, ds.1));
-                // self.loc.insert(s(v[4]), Action::Delta(-1*ds.0, -1*ds.1));
-                self.blockers.entry(s(v[4]))
-                    .and_modify(|e| {e.insert(s(v[0]));})
-                    .or_insert(HashSet::from([s(v[0])])); 
-                // self.blockers.entry(s(v[0]))
-                //     .and_modify(|e| {e.insert(s(v[4]));})
-                //     .or_insert(HashSet::from([s(v[4])])); 
-            }
-            _ => unreachable!(),
-        } 
+    fn one(&self, x: &Loc, i: i32, j: i32, map: &Map) -> Loc {
+        let a = (x.point.0 as i32 + i) as usize;
+        let b = (x.point.1 as i32 + j) as usize;
+        Loc {
+            name: map[a][b],
+            point: Point(a, b),
+            prev: x.point,
+            distance: if map[a][b] == b'#' {
+                9_999_999
+            } else {
+                x.distance + 1
+            },
+        }
     }
 
-    fn fill(mut self, xss: Vec<Vec<u8>>) -> Self {
-        for xs in xss { self.fill_one(xs); }
+    fn next(&self, x: &Loc, map: &Map) -> Vec<Loc> {
+        vec![
+            self.one(x, 0, -1, map),
+            self.one(x, 0, 1, map),
+            self.one(x, -1, 0, map),
+            self.one(x, 1, 0, map),
+        ]
+    }
+
+    fn alg(&self, x: Loc, map: &Map) -> (Vec<Vec<Point>>, Loc) {
+        let mut heap = BinaryHeap::new();
+        heap.push(x);
+        let (n, m) = (map.len(), map[0].len());
+        let mut prev_map: Vec<Vec<Point>> = vec![vec![Point(0, 0); m]; n];
+        let mut visited = HashSet::new();
+        while let Some(x) = heap.pop() {
+            if !visited.insert(x.point) {
+                continue;
+            }
+            prev_map[x.point.0][x.point.1] = x.prev;
+            if x.name == b'S' {
+                return (prev_map, x);
+            }
+            for y in self.next(&x, map) {
+                heap.push(y);
+            }
+        }
+        unreachable!()
+    }
+
+    fn parse(mut self, xs: Vec<Vec<u8>>) -> Self {
+        let mut v = vec![];
+        for s in xs {
+            if s.is_empty() {
+                self.map.push(std::mem::take(&mut v));
+                v = vec![];
+            } else {
+                v.push(s);
+            }
+        }
         self
-    } 
+    }
 
-    fn apply(&mut self) {
-
-        let mut visited: HashSet<String> = HashSet::new();
-        let mut q: Vec<(String, Point)> = vec![];
-        for (k,v) in &self.loc {
-            match v {
-                Action::Exact(p) => {
-                    q.push((k.clone(),*p));
-                    visited.insert(k.into());
-                }
-                _ => {},
-            }
+    fn apply_one(&self, point: Point, map: &Map) -> usize {
+        let (map, c) = self.alg(
+            Loc {
+                name: b'@',
+                point,
+                prev: point,
+                distance: 0,
+            },
+            map,
+        );
+        let mut p = c.point;
+        let mut counter = 0;
+        while p.0 != point.0 || p.1 != point.1 {
+            // println!("{:?}", p);
+            p = map[p.0][p.1];
+            counter += 1;
         }
-        let tmp = HashSet::new();
+        // println!("{}", counter);
+        counter
+    }
 
-        while !q.is_empty() {
-            let mut nq = vec![];
-            for (kx, p) in q {
-                for ky in self.blockers.get(&kx).unwrap_or(&tmp) {
-                    // if visited.contains(ky) { continue; }
-                    let z = self.loc.get_mut(ky).unwrap();
-                    match z {
-                        Action::Delta(dx,dy) => {
-                            let new_point = Point(*dx+p.0, *dy+p.1);
-                            *z = Action::Exact(new_point);
-                            nq.push((ky.into(), new_point));
-                            visited.insert(ky.into());
-                        }
-                        Action::Between(Some(a), None) => {
-                            let new_point = Point((a.0+p.0)/2, (a.1+p.1)/2);
-                            *z = Action::Exact(new_point);
-                            nq.push((ky.into(), new_point));
-                            visited.insert(ky.into());
-                        }          
-                        Action::Between(None, None) => {
-                            *z = Action::Between(Some(p), None);
-                        }
-                        _ => {},
-                    } 
+    fn apply(&self) {
+        let mut result = 1;
+        for map in &self.map {
+            let (n, m) = (map.len(), map[0].len());
+            let mut counter = 0; 
+            for i in 0..n {
+                for j in 0..m {
+                    if map[i][j] == b'@' {
+                        counter += self.apply_one(Point(i, j), map);
+                    }
                 }
             }
-            q = nq;  
+            result *= counter;
+            println!("{}", counter);
         }
-        // dbg!(&self);
-        println!("X {:?}", self.loc.get("X"));
-        println!("S {:?}", self.loc.get("S"));
-        println!("NCPMSK {:?}", self.loc.get("NCPMSK"));
-        println!("PJ {:?}", self.loc.get("PJ"));
-        println!("WGG {:?}", self.loc.get("WGG"));
-        println!("{:?}", self.loc.get("SHOVEL"));
-
+        println!("{}", result);
     }
 }
 
@@ -130,13 +145,5 @@ fn main() {
         .lines()
         .filter_map(|line| line.map(|s| s.trim().into()).ok())
         .collect();
-    Magic::default().fill(xs).apply();
+    Magic::default().parse(xs).apply();
 }
-
-
-
-
-
-
-
-
